@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>网鱼电竞酒店审查员</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0818;display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:'Courier New',monospace}
+#gw{width:100%;max-width:680px;position:relative}
+canvas{display:block;width:100%;image-rendering:pixelated;cursor:crosshair;touch-action:none}
+#ui{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
+#timerBar{position:absolute;top:8px;left:50%;transform:translateX(-50%);display:none;pointer-events:none}
+#timerText{color:#fff;font-size:13px;background:#0a0818dd;padding:4px 16px;border:1px solid #00e5ff55;letter-spacing:2px}
+#endScreen{position:absolute;top:0;left:0;width:100%;height:100%;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,3,15,0.9);pointer-events:all}
+#endMsg{font-size:24px;letter-spacing:4px;text-align:center;margin-bottom:10px;font-family:'Courier New',monospace}
+#endSub{font-size:12px;color:#aaa;margin-bottom:26px;letter-spacing:1px;font-family:'Courier New',monospace}
+#restartBtn{background:#1a0a40;border:2px solid #00e5ff;color:#00e5ff;font-family:'Courier New',monospace;font-size:15px;letter-spacing:3px;padding:12px 32px;cursor:pointer;pointer-events:all}
+#restartBtn:hover,#restartBtn:active{background:#00e5ff22}
+#progressBar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:none;pointer-events:none;font-family:'Courier New',monospace;font-size:11px;color:#ccc;letter-spacing:1px;background:#0a0818bb;padding:3px 12px;border:1px solid #ffffff22}
+</style>
+</head>
+<body>
+<div id="gw">
+  <canvas id="c"></canvas>
+  <div id="ui">
+    <div id="timerBar"><div id="timerText">⏱ 30s</div></div>
+    <div id="endScreen">
+      <div id="endMsg"></div>
+      <div id="endSub"></div>
+      <button id="restartBtn">↩ 再来一局</button>
+    </div>
+    <div id="progressBar"><span id="progressText">已清洁 0 / 6</span></div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = 680, H = 440;
+canvas.width = W; canvas.height = H;
+
+let gameState = 'start';
+let timeLeft = 30, timer = null, cleaned = 0;
+const TOTAL = 6;
+
+const hotspots = [
+  { id: 'paper',  x: 288, y: 338, w: 34, h: 28, done: false },
+  { id: 'can',    x: 236, y: 205, w: 26, h: 32, done: false },
+  { id: 'bed',    x: 490, y: 282, w: 110, h: 80, done: false },
+  { id: 'snack',  x: 38,  y: 338, w: 68, h: 50, done: false },
+  { id: 'chair',  x: 160, y: 238, w: 60, h: 80, done: false },
+  { id: 'screen', x: 126, y: 155, w: 88, h: 58, done: false },
+];
+
+let particles = [];
+let flashT = 0;
+let dotPulse = 0;
+
+function resetGame() {
+  hotspots.forEach(h => h.done = false);
+  timeLeft = 30; cleaned = 0; particles = []; flashT = 0;
+}
+
+function startGame() {
+  resetGame();
+  gameState = 'playing';
+  document.getElementById('timerBar').style.display = 'block';
+  document.getElementById('progressBar').style.display = 'block';
+  updateUI();
+  timer = setInterval(() => {
+    timeLeft--; updateUI();
+    if (timeLeft <= 0) endGame(false);
+  }, 1000);
+}
+
+function endGame(win) {
+  clearInterval(timer); gameState = 'end';
+  const es = document.getElementById('endScreen');
+  const em = document.getElementById('endMsg');
+  const esub = document.getElementById('endSub');
+  es.style.display = 'flex';
+  if (win) {
+    em.textContent = '这周来网鱼！';
+    em.style.color = '#00ffcc';
+    em.style.textShadow = '0 0 20px #00ffcc';
+    esub.textContent = '✓ 房间清洁完毕，入住愉快';
+  } else {
+    em.textContent = '在家路关吧';
+    em.style.color = '#ff4455';
+    em.style.textShadow = '0 0 20px #ff4455';
+    esub.textContent = '✗ 时间到！还有脏乱点未清理';
+  }
+}
+
+function updateUI() {
+  document.getElementById('timerText').textContent = '⏱ ' + timeLeft + 's';
+  document.getElementById('progressText').textContent = '已清洁 ' + cleaned + ' / ' + TOTAL;
+}
+
+function handleClick(ex, ey) {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (ex - rect.left) * (W / rect.width);
+  const my = (ey - rect.top) * (H / rect.height);
+
+  if (gameState === 'start') {
+    if (mx >= 260 && mx <= 420 && my >= 288 && my <= 336) startGame();
+    return;
+  }
+  if (gameState !== 'playing') return;
+  hotspots.forEach(h => {
+    if (h.done) return;
+    if (mx >= h.x && mx <= h.x + h.w && my >= h.y && my <= h.y + h.h) {
+      h.done = true; cleaned++;
+      spawnParticles(h.x + h.w / 2, h.y + h.h / 2, h.id);
+      if (h.id === 'screen') flashT = 40;
+      updateUI();
+      if (cleaned >= TOTAL) setTimeout(() => endGame(true), 400);
+    }
+  });
+}
+
+function spawnParticles(x, y, type) {
+  const cols = type === 'screen' ? ['#00ffee', '#88ffdd', '#fff'] :
+               type === 'bed'    ? ['#aaddff', '#cceeff', '#fff'] :
+                                   ['#ffcc44', '#ffaa22', '#ff8844'];
+  for (let i = 0; i < 14; i++) {
+    const a = Math.random() * Math.PI * 2, s = 1.5 + Math.random() * 3;
+    particles.push({ x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s - 1, life: 28, max: 28, c: cols[i % cols.length] });
+  }
+}
+
+canvas.addEventListener('click', e => handleClick(e.clientX, e.clientY));
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  handleClick(t.clientX, t.clientY);
+}, { passive: false });
+
+document.getElementById('restartBtn').addEventListener('click', () => {
+  document.getElementById('endScreen').style.display = 'none';
+  document.getElementById('timerBar').style.display = 'none';
+  document.getElementById('progressBar').style.display = 'none';
+  gameState = 'start';
+});
+
+// ── Drawing helpers ──────────────────────────────────────────────
+function r(x, y, w, h, col) { ctx.fillStyle = col; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }
+
+function drawRoom() {
+  r(0, 0, W, 18, '#0e0c1a');
+  r(0, 18, W, 248, '#2b1d38');
+  ctx.fillStyle = '#3a2648';
+  for (let row = 0; row < 8; row++)
+    for (let col = 0; col < 24; col++) {
+      const ox = (row % 2 === 0) ? 0 : 15;
+      ctx.fillRect(col*30+ox, 22+row*30, 28, 13);
+    }
+  ctx.fillStyle = '#241830';
+  for (let row = 0; row < 8; row++) ctx.fillRect(0, 22+row*30+13, W, 2);
+
+  r(0, 266, W, H-266, '#1c2828');
+  for (let col = 0; col < 14; col++) {
+    ctx.fillStyle = col%2===0 ? '#1f2d2d' : '#1a2626';
+    ctx.fillRect(col*50, 266, 49, H-266);
+  }
+  ctx.fillStyle = '#162020';
+  for (let row = 0; row < 5; row++) ctx.fillRect(0, 266+row*34, W, 1);
+
+  r(0, 262, W, 5, '#1a1025');
+  r(160, 0, 360, 4, '#1a3050');
+  ctx.fillStyle = 'rgba(100,180,255,0.15)';
+  ctx.fillRect(160, 4, 360, 8);
+
+  r(10, 52, 8, 40, '#3a2855');
+  r(5, 88, 18, 8, '#2244aa');
+  ctx.fillStyle = 'rgba(40,100,255,0.18)';
+  ctx.fillRect(0, 90, 40, 30);
+
+  ctx.fillStyle = '#1a1a2a'; ctx.beginPath(); ctx.arc(55, 52, 20, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#ccc';    ctx.beginPath(); ctx.arc(55, 52, 16, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = '#555'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(55, 52); ctx.lineTo(55, 40); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(55, 52); ctx.lineTo(64, 52); ctx.stroke();
+  ctx.fillStyle = '#1a1a2a'; ctx.beginPath(); ctx.arc(55, 52, 2.5, 0, Math.PI*2); ctx.fill();
+
+  r(34, 78, 40, 18, '#111');
+  ctx.fillStyle = '#ff3300'; ctx.font = 'bold 12px Courier New'; ctx.textAlign = 'center';
+  ctx.fillText('30', 54, 92);
+
+  r(590, 16, 80, 38, '#2a2a3a');
+  r(594, 22, 72, 8, '#1a3355');
+  ctx.fillStyle = '#334';
+  for (let i = 0; i < 9; i++) ctx.fillRect(596+i*8, 20, 6, 14);
+  r(590, 52, 80, 3, '#1a1a2a');
+}
+
+function drawDesk() {
+  r(88, 232, 300, 14, '#3e2a14');
+  r(94, 246, 288, 6, '#2e1c0c');
+  r(94, 252, 10, 80, '#2a1608');
+  r(370, 252, 10, 80, '#2a1608');
+  r(88, 214, 12, 20, '#3a2410');
+}
+
+function drawSpeakers() {
+  r(92, 190, 32, 44, '#1a1a2a'); r(96, 196, 12, 12, '#0033aa'); r(96, 212, 12, 8, '#003388'); r(94, 242, 36, 2, '#2233aa');
+  r(356, 190, 32, 44, '#1a1a2a'); r(360, 196, 12, 12, '#0033aa'); r(360, 212, 12, 8, '#003388'); r(354, 242, 36, 2, '#2233aa');
+}
+
+function drawMonitors() {
+  r(112, 148, 106, 78, '#0f0f18');
+  const hS = hotspots.find(h => h.id === 'screen');
+  if (hS.done) {
+    r(116, 152, 98, 68, '#001833');
+    ctx.fillStyle = '#0044aa'; ctx.fillRect(116, 152, 98, 24);
+    ctx.strokeStyle = '#0066cc'; ctx.lineWidth = 1;
+    for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(118, 160+i*10); ctx.lineTo(212, 160+i*10); ctx.stroke(); }
+    if (flashT > 0) { ctx.fillStyle = `rgba(0,200,255,${flashT/40*0.6})`; ctx.fillRect(116,152,98,68); flashT--; }
+  } else {
+    r(116, 152, 98, 68, '#0d1520');
+    ctx.fillStyle = 'rgba(255,255,200,0.08)';
+    ctx.beginPath(); ctx.ellipse(148, 175, 18, 9, 0.4, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(185, 168, 10, 5, -0.2, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = 'rgba(200,200,150,0.05)';
+    ctx.beginPath(); ctx.ellipse(170, 188, 22, 7, 0.1, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#1a2a3a'; ctx.lineWidth = 1;
+    for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(118, 158+i*13); ctx.lineTo(212, 158+i*13); ctx.stroke(); }
+  }
+  r(158, 226, 14, 8, '#222'); r(148, 234, 34, 4, '#1a1a1a');
+
+  r(294, 148, 88, 60, '#0f0f18');
+  r(298, 152, 80, 50, '#001833');
+  ctx.fillStyle = '#0033aa'; ctx.fillRect(298, 152, 80, 18);
+  ctx.strokeStyle = '#1144aa'; ctx.lineWidth = 1;
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(300, 158+i*14); ctx.lineTo(376, 158+i*14); ctx.stroke(); }
+  r(330, 208, 12, 8, '#222'); r(318, 216, 36, 4, '#1a1a1a');
+}
+
+function drawPC() {
+  const t = Date.now() / 700;
+  r(392, 164, 38, 68, '#14142a'); r(394, 168, 16, 60, '#1a0a3a');
+  ctx.fillStyle = `hsl(${(Math.sin(t)*60+240)%360},90%,55%)`; ctx.fillRect(396, 170, 10, 16);
+  ctx.fillStyle = `hsl(${(Math.sin(t+1.2)*60+280)%360},90%,55%)`; ctx.fillRect(396, 190, 10, 16);
+  ctx.fillStyle = `hsl(${(Math.sin(t+2.4)*60+200)%360},90%,55%)`; ctx.fillRect(396, 210, 10, 16);
+  ctx.fillStyle = '#0088ff'; ctx.fillRect(408, 172, 4, 4);
+  ctx.fillStyle = '#00ff88'; ctx.fillRect(414, 172, 4, 4);
+  r(392, 228, 38, 4, '#1a1a2a');
+  r(436, 172, 34, 60, '#12122a');
+  ctx.fillStyle = `hsl(${(Math.sin(t+0.6)*60+200)%360},85%,50%)`; ctx.fillRect(438, 176, 8, 14);
+  ctx.fillStyle = `hsl(${(Math.sin(t+1.8)*60+260)%360},85%,50%)`; ctx.fillRect(438, 194, 8, 14);
+  r(436, 228, 34, 4, '#1a1a2a');
+}
+
+function drawChair() {
+  const h = hotspots.find(h => h.id === 'chair');
+  ctx.save();
+  if (!h.done) { ctx.translate(190, 278); ctx.rotate(0.15); ctx.translate(-190, -278); }
+  r(168, 218, 52, 70, '#1a0808'); r(172, 222, 44, 62, '#3a0a0a');
+  r(170, 212, 54, 14, '#2a0808'); r(174, 215, 46, 8, '#4a1010');
+  r(162, 280, 66, 20, '#1a0808'); r(166, 282, 58, 16, '#3a0a0a');
+  r(162, 268, 14, 20, '#111'); r(218, 268, 14, 20, '#111');
+  r(208, 300, 8, 22, '#333');
+  [-.7, -.3, .1, .5, .9].forEach(a => {
+    ctx.save(); ctx.translate(212, 322); ctx.rotate(a);
+    r(-2, 0, 4, 18, '#444'); ctx.restore();
+  });
+  ctx.fillStyle = '#880000'; ctx.font = 'bold 7px Courier New'; ctx.textAlign = 'center';
+  ctx.fillText('RGB', 194, 258);
+  ctx.restore();
+}
+
+function drawBed() {
+  const h = hotspots.find(h => h.id === 'bed');
+  r(476, 230, 176, 32, '#2a1408');
+  r(480, 234, 168, 24, '#3c1e0c');
+  for (let i = 0; i < 5; i++) r(488+i*30, 236, 20, 20, '#321206');
+  r(476, 260, 176, 155, '#2e1a0a');
+  r(476, 400, 176, 16, '#26120a');
+  r(480, 264, 168, 132, '#888');
+
+  if (!h.done) {
+    ctx.fillStyle = '#99aabb'; ctx.fillRect(480, 268, 168, 124);
+    ctx.fillStyle = '#7788aa';
+    ctx.beginPath(); ctx.ellipse(520, 300, 28, 16, 0.4, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(580, 318, 34, 12, -0.2, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(610, 288, 22, 18, 0.6, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#aabbcc';
+    ctx.beginPath(); ctx.ellipse(548, 284, 22, 10, 0.1, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(500, 330, 16, 8, -0.3, 0, Math.PI*2); ctx.fill();
+    r(482, 268, 70, 44, '#ccd8e8'); r(484, 270, 66, 14, '#aab8cc');
+    ctx.fillStyle = '#8899aa'; ctx.beginPath(); ctx.ellipse(522, 278, 20, 8, -0.2, 0, Math.PI*2); ctx.fill();
+    r(558, 268, 82, 40, '#ccd0e0');
+    ctx.fillStyle = '#aab0cc'; ctx.beginPath(); ctx.ellipse(600, 280, 28, 8, 0.1, 0, Math.PI*2); ctx.fill();
+  } else {
+    r(480, 268, 168, 124, '#6677aa');
+    r(480, 268, 168, 22, '#7788bb');
+    ctx.strokeStyle = '#8899cc'; ctx.lineWidth = 1;
+    for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(480, 290+i*20); ctx.lineTo(648, 290+i*20); ctx.stroke(); }
+    r(482, 268, 72, 36, '#dde8f8'); ctx.strokeStyle = '#bbc8d8'; ctx.lineWidth = 1; ctx.strokeRect(485, 271, 66, 30);
+    r(556, 268, 88, 36, '#dde5f5'); ctx.strokeRect(559, 271, 82, 30);
+  }
+}
+
+function drawSnacks() {
+  const h = hotspots.find(h => h.id === 'snack');
+  if (!h.done) {
+    r(44, 338, 28, 34, '#cc5500'); r(42, 334, 32, 8, '#ffaa00');
+    ctx.fillStyle = '#ffcc00'; ctx.font = '6px Courier New'; ctx.textAlign = 'center'; ctx.fillText('旺旺', 58, 350);
+    r(74, 342, 22, 30, '#cc0033'); r(76, 345, 18, 10, '#ffcc00'); r(76, 356, 18, 8, '#ff3300');
+    r(36, 356, 20, 24, '#226633'); r(38, 360, 16, 8, '#88ee88');
+    ctx.fillStyle = '#aa8833';
+    for (let i = 0; i < 10; i++) ctx.fillRect(38+i*7, 374+(i%3)*2, 3, 2);
+    r(284, 338, 28, 22, '#c8c8aa');
+    ctx.fillStyle = '#a8a890'; ctx.beginPath(); ctx.arc(298, 346, 8, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#909070'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(284, 342); ctx.lineTo(310, 350); ctx.stroke();
+  } else {
+    r(48, 334, 32, 48, '#445544'); r(44, 330, 40, 8, '#556655');
+    ctx.strokeStyle = '#556655'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(56, 338); ctx.lineTo(56, 378); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(68, 338); ctx.lineTo(68, 378); ctx.stroke();
+    ctx.fillStyle = '#33aa44'; ctx.beginPath(); ctx.arc(72, 330, 5, 0, Math.PI*2); ctx.fill();
+  }
+}
+
+function drawPaper() {
+  const h = hotspots.find(h => h.id === 'paper');
+  r(88, 216, 20, 18, '#333');
+  ctx.strokeStyle = '#444'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(93, 216); ctx.lineTo(93, 234); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(100, 216); ctx.lineTo(100, 234); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(107, 216); ctx.lineTo(107, 234); ctx.stroke();
+  if (!h.done) {
+    ctx.fillStyle = '#d4d8b8'; ctx.beginPath(); ctx.arc(305, 350, 14, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#b8bc98';
+    ctx.beginPath(); ctx.arc(298, 344, 6, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(312, 354, 5, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#9a9e80'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(295, 348); ctx.lineTo(316, 356); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(302, 340); ctx.lineTo(308, 358); ctx.stroke();
+  } else {
+    r(90, 208, 16, 10, '#d4d8b8');
+  }
+}
+
+function drawCan() {
+  const h = hotspots.find(h => h.id === 'can');
+  if (!h.done) {
+    ctx.save(); ctx.translate(249, 218); ctx.rotate(Math.PI/2);
+    r(-11, -14, 22, 28, '#cc3300'); r(-8, -12, 16, 8, '#ff5500'); ctx.restore();
+    ctx.fillStyle = 'rgba(180,50,0,0.4)';
+    ctx.beginPath(); ctx.ellipse(249, 226, 22, 7, 0, 0, Math.PI*2); ctx.fill();
+  } else {
+    r(238, 196, 22, 36, '#cc3300'); r(241, 198, 16, 8, '#ff5500');
+    r(240, 194, 22, 5, '#aaa');
+    ctx.fillStyle = '#dd4400'; ctx.font = '6px Courier New'; ctx.textAlign = 'center'; ctx.fillText('COLA', 249, 212);
+  }
+}
+
+function drawKeyboard() {
+  r(136, 226, 130, 10, '#1c1c2a');
+  ctx.fillStyle = '#2a2a3a';
+  for (let k = 0; k < 13; k++) ctx.fillRect(139+k*9, 228, 7, 6);
+  r(272, 225, 22, 14, '#1c1c2a'); r(274, 227, 8, 8, '#14142a');
+}
+
+function drawStartOverlay() {
+  ctx.fillStyle = 'rgba(8,5,18,0.74)'; ctx.fillRect(0, 0, W, H);
+
+  // top banner
+  r(40, 28, 600, 66, '#111118');
+  ctx.strokeStyle = '#333344'; ctx.lineWidth = 1; ctx.strokeRect(40, 28, 600, 66);
+  ctx.fillStyle = '#e8e8e8'; ctx.font = '16px Courier New'; ctx.textAlign = 'center';
+  ctx.fillText('你将扮演高子琰/董可仰来审查网鱼电竞酒店。', W/2, 70);
+
+  // start button with glow
+  const bx = 260, by = 288, bw = 162, bh = 46;
+  ctx.shadowColor = '#00e5ff'; ctx.shadowBlur = 18;
+  ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 3; ctx.strokeRect(bx, by, bw, bh);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(0,20,40,0.85)'; ctx.fillRect(bx, by, bw, bh);
+  ctx.strokeStyle = 'rgba(0,200,255,0.4)'; ctx.lineWidth = 1; ctx.strokeRect(bx+4, by+4, bw-8, bh-8);
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 22px Courier New'; ctx.textAlign = 'center';
+  ctx.fillText('开始游戏', bx+bw/2, by+bh/2+8);
+
+  // 点我 blink near paper position
+  dotPulse = (dotPulse + 0.06) % Math.PI;
+  ctx.fillStyle = `rgba(255,220,50,${0.6+0.4*Math.sin(dotPulse*4)})`;
+  ctx.font = '9px Courier New'; ctx.textAlign = 'left';
+  ctx.fillText('◀点我', 320, 368);
+
+  // sparkle bottom-right
+  const st = Date.now() / 300;
+  [[648,408],[660,392],[636,398]].forEach((p, i) => {
+    ctx.fillStyle = `rgba(200,220,255,${0.4+0.5*Math.sin(st+i*1.2)})`;
+    ctx.font = '14px serif'; ctx.textAlign = 'center';
+    ctx.fillText('✦', p[0], p[1]);
+  });
+}
+
+function drawHints() {
+  if (gameState !== 'playing') return;
+  const t = Date.now() / 500;
+  hotspots.forEach(h => {
+    if (h.done) return;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255,220,50,${0.4+0.4*Math.sin(t+h.x*0.01)})`;
+    ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
+    ctx.strokeRect(h.x-2, h.y-2, h.w+4, h.h+4);
+    ctx.setLineDash([]);
+    ctx.restore();
+  });
+}
+
+function drawParticles() {
+  particles = particles.filter(p => p.life > 0);
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life / p.max;
+    ctx.fillStyle = p.c; ctx.fillRect(p.x-2, p.y-2, 4, 4);
+    p.x += p.vx; p.y += p.vy; p.vy += 0.15; p.life--;
+  });
+  ctx.globalAlpha = 1;
+}
+
+function loop() {
+  drawRoom();
+  drawDesk();
+  drawSpeakers();
+  drawMonitors();
+  drawPC();
+  drawChair();
+  drawBed();
+  drawSnacks();
+  drawPaper();
+  drawCan();
+  drawKeyboard();
+  if (gameState === 'start') drawStartOverlay();
+  else { drawHints(); drawParticles(); }
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
